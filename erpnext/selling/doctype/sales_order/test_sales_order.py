@@ -549,6 +549,78 @@ class TestSalesOrder(ERPNextTestSuite):
 		si1 = make_sales_invoice(so.name)
 		self.assertEqual(len(si1.get("items")), 0)
 
+	def test_taxed_order_to_delivery_note_to_invoice(self):
+		from erpnext.stock.doctype.delivery_note.mapper import (
+			make_sales_invoice as make_sales_invoice_from_dn,
+		)
+
+		warehouse = "_Test Warehouse - _TC"
+		item = make_item("_Test SO DN SI Tax Item", {"is_stock_item": 1}).name
+		make_stock_entry(item_code=item, target=warehouse, qty=20, rate=100)
+
+		def get_actual_qty():
+			return flt(frappe.db.get_value("Bin", {"item_code": item, "warehouse": warehouse}, "actual_qty"))
+
+		def assert_totals(doc):
+			self.assertEqual(doc.net_total, 500)
+			self.assertEqual(doc.total_taxes_and_charges, 50)
+			self.assertEqual(doc.grand_total, 550)
+
+		self.assertEqual(get_actual_qty(), 20)
+
+		# Sales Order: 5 units at 100 with 10% On Net Total
+		so = make_sales_order(item_code=item, warehouse=warehouse, qty=5, rate=100, do_not_save=1)
+		so.append(
+			"taxes",
+			{
+				"account_head": "_Test Account Excise Duty - _TC",
+				"charge_type": "On Net Total",
+				"cost_center": "_Test Cost Center - _TC",
+				"description": "Excise Duty",
+				"rate": 10,
+			},
+		)
+		so.insert()
+		so.submit()
+
+		self.assertEqual(so.docstatus, 1)
+		assert_totals(so)
+		self.assertEqual(get_actual_qty(), 20)
+
+		# Delivery Note from the Sales Order
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.submit()
+
+		self.assertEqual(dn.docstatus, 1)
+		assert_totals(dn)
+		self.assertEqual(len(dn.items), 1)
+		self.assertEqual(dn.items[0].qty, 5)
+		self.assertEqual(dn.items[0].so_detail, so.items[0].name)
+		self.assertEqual(get_actual_qty(), 15)
+
+		# Sales Invoice from the Delivery Note
+		si = make_sales_invoice_from_dn(dn.name)
+		si.insert()
+		si.submit()
+
+		self.assertEqual(si.docstatus, 1)
+		self.assertEqual(si.update_stock, 0)
+		assert_totals(si)
+		self.assertEqual(len(si.items), 1)
+		self.assertEqual(si.items[0].qty, 5)
+		self.assertEqual(si.items[0].so_detail, so.items[0].name)
+		self.assertEqual(si.items[0].dn_detail, dn.items[0].name)
+
+		so.reload()
+		self.assertEqual(so.per_delivered, 100)
+		self.assertEqual(so.per_billed, 100)
+		self.assertEqual(so.status, "Completed")
+
+		# Nothing is left to invoice, and the invoice did not move stock again
+		self.assertEqual(len(make_sales_invoice(so.name).get("items")), 0)
+		self.assertEqual(get_actual_qty(), 15)
+
 	def test_billing_within_rounding_of_full_completes_order(self):
 		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=1, rate=100)
 		so = make_sales_order(qty=1, rate=1000000)
