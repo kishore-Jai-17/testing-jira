@@ -18,6 +18,7 @@ from erpnext.selling.doctype.sales_order.mapper import make_delivery_note, make_
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.tests.assertions import assert_raises_with_savepoint
 from erpnext.tests.utils import ERPNextTestSuite
 
 WAREHOUSE = "_Test Warehouse - _TC"
@@ -79,20 +80,27 @@ class TestComplexOrderToCash(ERPNextTestSuite):
 
 	def test_over_delivery_is_refused_without_allowance(self):
 		so = self.make_order()
+		# the allowed role is set, but the user does not hold it, and there is no percentage allowance
+		self.assertNotIn(OVER_DELIVERY_ROLE, frappe.get_roles(ROLE_USER))
 
 		with self.change_settings(
 			"Stock Settings",
-			{"over_delivery_receipt_allowance": None, "role_allowed_to_over_deliver_receive": None},
+			{
+				"over_delivery_receipt_allowance": None,
+				"role_allowed_to_over_deliver_receive": OVER_DELIVERY_ROLE,
+			},
 		):
 			dn = self.make_delivery(so, qty=ORDERED_QTY + 5)
 			frappe.clear_messages()
 
-			with self.assertRaises(OverAllowanceError) as raised:
+			# the savepoint undoes the partial writes made before the check throws
+			with self.set_user(ROLE_USER), assert_raises_with_savepoint(self, OverAllowanceError) as raised:
+				dn.flags.ignore_permissions = True
 				dn.submit()
 
 		self.assertTrue(str(raised.exception).startswith("This document is over limit by"))
 		self.assertTrue(any(log.get("title") == "Limit Crossed" for log in frappe.get_message_log()))
-		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "per_delivered"), 0)
+		self.assertEqual(flt(frappe.db.get_value("Sales Order", so.name, "per_delivered")), 0)
 
 	def test_delivery_of_exactly_the_ordered_qty_is_accepted(self):
 		so = self.make_order()
@@ -110,7 +118,9 @@ class TestComplexOrderToCash(ERPNextTestSuite):
 	def test_over_delivery_is_allowed_for_the_role_with_a_warning(self):
 		so = self.make_order()
 		frappe.get_doc("User", ROLE_USER).add_roles(OVER_DELIVERY_ROLE)
-		frappe.clear_cache()
+		# the roles are cached outside the transaction: drop the entry now and again after the rollback
+		frappe.cache().hdel("roles", ROLE_USER)
+		self.addCleanup(frappe.cache().hdel, "roles", ROLE_USER)
 
 		with self.change_settings(
 			"Stock Settings",
