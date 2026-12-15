@@ -119,8 +119,8 @@ class TestComplexOrderToCash(ERPNextTestSuite):
 		so = self.make_order()
 		frappe.get_doc("User", ROLE_USER).add_roles(OVER_DELIVERY_ROLE)
 		# the roles are cached outside the transaction: drop the entry now and again after the rollback
-		frappe.cache().hdel("roles", ROLE_USER)
-		self.addCleanup(frappe.cache().hdel, "roles", ROLE_USER)
+		frappe.cache.hdel("roles", ROLE_USER)
+		self.addCleanup(frappe.cache.hdel, "roles", ROLE_USER)
 
 		with self.change_settings(
 			"Stock Settings",
@@ -156,19 +156,39 @@ class TestComplexOrderToCash(ERPNextTestSuite):
 		self.assertEqual(pe.paid_amount, advance)
 		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "advance_paid"), advance)
 
-	def test_full_return_marks_the_invoice_as_credit_note_issued(self):
-		invoice = create_sales_invoice(item_code=self.item, qty=2, rate=RATE)
+	def make_unpaid_invoice(self):
+		invoice = create_sales_invoice(item_code=self.item, qty=2, rate=100)
 		invoice.reload()
 		self.assertEqual(invoice.status, "Unpaid")
 		self.assertEqual(invoice.outstanding_amount, invoice.grand_total)
+		return invoice
 
-		# `update_outstanding_for_self` is left at its default: the return settles the original invoice
+	def test_full_return_marks_the_invoice_as_credit_note_issued(self):
+		invoice = self.make_unpaid_invoice()
+
+		# `Update Outstanding for Self` is checked by default (sales_invoice.json); clear it so that the
+		# return is settled against the original invoice
 		return_invoice = make_return_doc(invoice.doctype, invoice.name)
+		return_invoice.update_outstanding_for_self = 0
 		return_invoice.insert()
 		return_invoice.submit()
 
 		invoice.reload()
 		self.assertEqual(return_invoice.grand_total, -invoice.grand_total)
+		self.assertEqual(return_invoice.outstanding_amount, 0)
 		self.assertEqual(invoice.status, "Credit Note Issued")
-		# confirm on first run: the return posts against the original invoice (gl_composer), so it is cleared
 		self.assertEqual(flt(invoice.outstanding_amount), 0)
+
+	def test_return_with_default_settings_keeps_the_original_invoice_open(self):
+		invoice = self.make_unpaid_invoice()
+
+		# confirmed on first run: the field defaults to 1, so the return carries its own outstanding
+		return_invoice = make_return_doc(invoice.doctype, invoice.name)
+		self.assertEqual(return_invoice.update_outstanding_for_self, 1)
+		return_invoice.insert()
+		return_invoice.submit()
+
+		invoice.reload()
+		self.assertEqual(return_invoice.outstanding_amount, -invoice.grand_total)
+		self.assertEqual(invoice.status, "Unpaid")
+		self.assertEqual(invoice.outstanding_amount, invoice.grand_total)
