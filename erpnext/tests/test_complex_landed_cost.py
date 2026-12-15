@@ -75,9 +75,6 @@ def message_pattern(message):
 
 
 class TestComplexLandedCost(ERPNextTestSuite):
-	def setUp(self):
-		self.load_test_records("Currency Exchange")
-
 	def make_uneven_receipt(self):
 		# Quantities 1, 3, 3 and amounts 20, 60, 90: the total qty (7) and the total amount (170)
 		# both leave a rounding remainder when 100 is shared out, in opposite directions.
@@ -136,6 +133,8 @@ class TestComplexLandedCost(ERPNextTestSuite):
 		self.assertEqual([row.applicable_charges for row in voucher.items], [80])
 
 	def test_qty_basis_refuses_rows_whose_qty_is_zero(self):
+		# A submitted receipt cannot hold qty 0 rows, so the voucher is built by hand and the
+		# distribution step that raises the error is called directly.
 		voucher = frappe.new_doc("Landed Cost Voucher")
 		voucher.company = "_Test Company"
 		voucher.distribute_charges_based_on = "Qty"
@@ -180,7 +179,11 @@ class TestComplexLandedCost(ERPNextTestSuite):
 		accepted.submit()
 
 		self.assertEqual([row.applicable_charges for row in accepted.items], [60, 40])
-		accepted.cancel()
+
+	def test_manual_distribution_refuses_two_units_of_the_last_digit(self):
+		receipt = make_receipt([(10, 100), (5, 100)])
+		precision = frappe.get_precision("Landed Cost Item", "applicable_charges")
+		unit = 1 / 10**precision
 
 		# Two units short is the first difference that is refused.
 		refused = make_voucher(receipt, charges=100, basis="Distribute Manually")
