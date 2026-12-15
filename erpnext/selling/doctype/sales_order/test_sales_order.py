@@ -562,6 +562,9 @@ class TestSalesOrder(ERPNextTestSuite):
 			return flt(frappe.db.get_value("Bin", {"item_code": item, "warehouse": warehouse}, "actual_qty"))
 
 		def assert_totals(doc):
+			self.assertEqual(len(doc.taxes), 1)
+			self.assertEqual(doc.taxes[0].rate, 10)
+			self.assertEqual(doc.total, 500)
 			self.assertEqual(doc.net_total, 500)
 			self.assertEqual(doc.total_taxes_and_charges, 50)
 			self.assertEqual(doc.grand_total, 550)
@@ -611,6 +614,8 @@ class TestSalesOrder(ERPNextTestSuite):
 		self.assertEqual(si.items[0].qty, 5)
 		self.assertEqual(si.items[0].so_detail, so.items[0].name)
 		self.assertEqual(si.items[0].dn_detail, dn.items[0].name)
+		self.assertEqual(si.items[0].sales_order, so.name)
+		self.assertEqual(si.items[0].delivery_note, dn.name)
 
 		so.reload()
 		self.assertEqual(so.per_delivered, 100)
