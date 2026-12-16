@@ -4,7 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, flt
+from frappe.utils import cint, escape_html, flt
 
 from erpnext.selling.doctype.return_authorization.services.returnable_qty import (
 	get_precision,
@@ -49,9 +49,11 @@ class ReturnAuthorization(Document):
 	# end: auto-generated types
 
 	def validate(self):
-		self.validate_delivery_note()
-		self.validate_rows()
 		self.validate_status_is_editable()
+		if not self.flags.rejecting:
+			# a rejection frees its qty, so it must work even when the qty has been used up since
+			self.validate_delivery_note()
+			self.validate_rows()
 		self.reset_approved_qty_without_permission()
 		self.set_status()
 
@@ -69,6 +71,7 @@ class ReturnAuthorization(Document):
 			row.approved_qty = 0
 
 	def validate_delivery_note(self):
+		frappe.has_permission("Delivery Note", "read", self.delivery_note, throw=True)
 		dn = frappe.db.get_value(
 			"Delivery Note",
 			self.delivery_note,
@@ -124,8 +127,12 @@ class ReturnAuthorization(Document):
 				],
 			)
 		}
+		# lock the Delivery Note rows first so two requests for the same rows queue up
 		returnable = get_returnable_qty_map(
-			self.delivery_note, [row.dn_detail for row in self.items], exclude_authorization=self.name
+			self.delivery_note,
+			[row.dn_detail for row in self.items],
+			exclude_authorization=self.name,
+			for_update=True,
 		)
 
 		for row in self.items:
@@ -133,7 +140,9 @@ class ReturnAuthorization(Document):
 			if not source:
 				frappe.throw(
 					_("Row {0}: {1} is not an item of Delivery Note {2}").format(
-						row.idx, frappe.bold(row.dn_detail or row.item_code), self.delivery_note
+						row.idx,
+						frappe.bold(escape_html(row.dn_detail or row.item_code or "")),
+						self.delivery_note,
 					)
 				)
 
@@ -166,8 +175,9 @@ class ReturnAuthorization(Document):
 	def set_status(self):
 		if self.docstatus == 2:
 			self.status = "Cancelled"
-		elif self.docstatus == 0 and self.status != "Rejected":
-			self.status = "Draft"
+		elif self.docstatus == 0:
+			# only `reject()` may set Rejected: a save through the API cannot skip the approver check
+			self.status = "Rejected" if self.flags.rejecting else "Draft"
 
 	def before_submit(self):
 		frappe.only_for(APPROVER_ROLE)
@@ -246,7 +256,7 @@ class ReturnAuthorization(Document):
 				_("Only a Draft Return Authorization can be rejected"), ReturnAuthorizationStatusError
 			)
 
-		self.status = "Rejected"
+		self.flags.rejecting = True
 		self.save()
 
 

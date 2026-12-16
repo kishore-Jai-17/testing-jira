@@ -10,7 +10,6 @@ submitted return rows, so the result is the same whatever order events ran in.
 
 import frappe
 from frappe import _
-from frappe.query_builder.functions import Abs, Sum
 from frappe.utils import cint, flt
 
 from erpnext.controllers.sales_and_purchase_return import StockOverReturnError
@@ -127,6 +126,12 @@ def check_return_against_authorization(doc, for_update: bool):
 			)
 
 
+def lock_return_authorization(doc, method=None):
+	"""`before_cancel`: queue concurrent cancels of returns of one authorization behind each other."""
+	if is_linked_return(doc) and doc.get("return_authorization"):
+		get_authorization_item_rows(doc.return_authorization, for_update=True)
+
+
 def update_return_authorization(doc, method=None):
 	"""`on_submit` and `on_cancel`: set the returned qty and the status from the submitted returns."""
 	if not is_linked_return(doc) or not doc.get("return_authorization"):
@@ -134,7 +139,8 @@ def update_return_authorization(doc, method=None):
 
 	name = doc.return_authorization
 	precision = get_precision()
-	auth_rows = get_authorization_item_rows(name)
+	# a locking read sees the latest committed returns, not the snapshot of this transaction
+	auth_rows = get_authorization_item_rows(name, for_update=True)
 	if not auth_rows:
 		return
 
@@ -188,19 +194,27 @@ def get_authorization_item_rows(name: str, for_update: bool = False):
 
 
 def get_returned_qty_by_row(name: str) -> dict[str, float]:
-	"""Stock qty on submitted return Delivery Notes of an authorization, per authorization row."""
+	"""Stock qty on submitted return Delivery Notes of an authorization, per authorization row.
+
+	A locking read, so it sees returns committed by a concurrent session. It is summed here, as
+	PostgreSQL does not allow FOR UPDATE with GROUP BY.
+	"""
 	dn = frappe.qb.DocType("Delivery Note")
 	dn_item = frappe.qb.DocType("Delivery Note Item")
 	rows = (
 		frappe.qb.from_(dn_item)
 		.join(dn)
 		.on(dn.name == dn_item.parent)
-		.select(dn_item.return_authorization_item, Sum(Abs(dn_item.qty) * dn_item.conversion_factor))
+		.select(dn_item.return_authorization_item, dn_item.qty, dn_item.conversion_factor)
 		.where(dn.return_authorization == name)
 		.where(dn.is_return == 1)
 		.where(dn.docstatus == 1)
 		.where(dn_item.return_authorization_item.isnotnull())
-		.groupby(dn_item.return_authorization_item)
+		.for_update()
 		.run()
 	)
-	return {row_name: flt(qty) for row_name, qty in rows}
+	result = {}
+	for row_name, qty, conversion_factor in rows:
+		result[row_name] = result.get(row_name, 0.0) + abs(flt(qty)) * flt(conversion_factor or 1)
+
+	return result

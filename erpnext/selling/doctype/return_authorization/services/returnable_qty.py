@@ -16,7 +16,9 @@ def get_precision() -> int:
 	return frappe.get_precision("Return Authorization Item", "requested_qty")
 
 
-def get_delivery_note_rows(delivery_note: str, dn_details: list[str] | None = None) -> list[frappe._dict]:
+def get_delivery_note_rows(
+	delivery_note: str, dn_details: list[str] | None = None, for_update: bool = False
+) -> list[frappe._dict]:
 	"""Rows of a Delivery Note with their delivered stock qty and the qty returned against them."""
 	dn_item = frappe.qb.DocType("Delivery Note Item")
 	query = (
@@ -33,10 +35,12 @@ def get_delivery_note_rows(delivery_note: str, dn_details: list[str] | None = No
 		)
 		.where(dn_item.parent == delivery_note)
 		.where(dn_item.parenttype == "Delivery Note")
-		.orderby(dn_item.idx)
+		.orderby(dn_item.idx, dn_item.name)
 	)
 	if dn_details is not None:
 		query = query.where(dn_item.name.isin(dn_details or [""]))
+	if for_update:
+		query = query.for_update()
 
 	return query.run(as_dict=True)
 
@@ -87,7 +91,7 @@ def get_returnable_qty_map(
 	- `returnable`: delivered - direct_returned - authorized, never below 0.
 	"""
 	precision = get_precision()
-	dn_rows = get_delivery_note_rows(delivery_note, dn_details)
+	dn_rows = get_delivery_note_rows(delivery_note, dn_details, for_update)
 	names = [row.name for row in dn_rows]
 	result = {}
 	for row in dn_rows:

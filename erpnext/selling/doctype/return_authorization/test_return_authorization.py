@@ -12,6 +12,7 @@ from erpnext.selling.doctype.return_authorization.return_authorization import (
 )
 from erpnext.stock.doctype.delivery_note.mapper import make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.tests.utils import ERPNextTestSuite
 
@@ -223,6 +224,26 @@ class TestReturnAuthorization(ERPNextTestSuite):
 		with self.assertRaises(ReturnAuthorizationStatusError):
 			doc.save()
 
+	def test_reject_works_after_the_qty_was_used_by_a_direct_return(self):
+		dn = self.make_delivery_note(10)
+		doc = self.make_authorization(dn, [10])
+		make_sales_return(dn.name).submit()
+
+		doc = self.make_manager_call(doc, "reject")
+		self.assertEqual((doc.docstatus, doc.status), (0, "Rejected"))
+
+	def test_status_rejected_cannot_be_set_by_a_plain_save(self):
+		dn = self.make_delivery_note(10)
+		doc = self.make_authorization(dn, [6])
+		user = self.make_user("rma-sales-user@example.com", ["Sales User"])
+
+		with self.set_user(user):
+			doc = frappe.get_doc("Return Authorization", doc.name)
+			doc.status = "Rejected"
+			doc.save()
+
+		self.assertEqual(frappe.db.get_value("Return Authorization", doc.name, "status"), "Draft")
+
 	# AC-5
 
 	def test_create_return_limited_to_approved_rows(self):
@@ -249,6 +270,51 @@ class TestReturnAuthorization(ERPNextTestSuite):
 
 		ret = make_return_delivery_note(doc.name)
 		self.assertEqual(ret.items[0].qty, -4)
+
+	def test_partial_return_of_batch_and_serial_items_gets_the_approved_qty_only(self):
+		batch_item = make_item(
+			"RMA Batch Item",
+			properties={
+				"has_batch_no": 1,
+				"is_stock_item": 1,
+				"create_new_batch": 1,
+				"batch_number_series": "RMAB-.#####",
+			},
+		).name
+		serial_item = make_item(
+			"RMA Serial Item",
+			properties={"has_serial_no": 1, "is_stock_item": 1, "serial_no_series": "RMAS-.#####"},
+		).name
+		dn = self.make_delivery_note(items=[(batch_item, 5), (serial_item, 5)])
+		auth = self.make_authorization(dn, [2, 3], submit=True)
+
+		ret = make_return_delivery_note(auth.name)
+		self.assertEqual([row.qty for row in ret.items], [-2, -3])
+		ret.insert()
+		ret.submit()
+
+		for row, qty in zip(ret.items, (2, 3), strict=True):
+			bundle = frappe.get_doc("Serial and Batch Bundle", row.serial_and_batch_bundle)
+			self.assertEqual(abs(bundle.total_qty), qty)
+
+		auth.reload()
+		self.assertEqual(auth.status, "Completed")
+
+	def test_partial_return_of_a_product_bundle_scales_the_packed_items(self):
+		make_stock_entry(item_code=TEST_ITEM, target=WAREHOUSE, qty=50, basic_rate=100)
+		make_stock_entry(item_code=TEST_ITEM_2, target=WAREHOUSE, qty=50, basic_rate=100)
+		dn = create_delivery_note(item_code="_Test Product Bundle Item", qty=5, warehouse=WAREHOUSE)
+		auth = self.make_authorization(dn, [2], submit=True)
+
+		ret = make_return_delivery_note(auth.name)
+		ret.insert()
+		ret.submit()
+
+		self.assertEqual(ret.items[0].qty, -2)
+		delivered = {d.item_code: d.qty for d in dn.packed_items}
+		returned = {d.item_code: d.qty for d in ret.packed_items}
+		for item_code, qty in delivered.items():
+			self.assertEqual(returned[item_code], -qty * 2 / 5)
 
 	# AC-6
 

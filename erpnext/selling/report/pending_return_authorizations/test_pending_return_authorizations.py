@@ -54,6 +54,28 @@ class TestPendingReturnAuthorizations(ERPNextTestSuite):
 		self.assertNotIn(doc.name, self.names(from_date=add_days(today(), 1)))
 		self.assertNotIn(doc.name, self.names(to_date=add_days(today(), -1)))
 
+	def test_user_permissions_apply(self):
+		helper = self.helper
+		dn = helper.make_delivery_note(10)
+		doc = helper.make_authorization(dn, [2], submit=True)
+		user = helper.make_user("rma-report-user@example.com", ["Sales User"])
+
+		with self.set_user(user):
+			self.assertIn(doc.name, self.names(delivery_note=dn.name))
+
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": user,
+				"allow": "Customer",
+				"for_value": "_Test Customer 1",
+			}
+		).insert(ignore_permissions=True)
+		frappe.clear_cache(user=user)
+
+		with self.set_user(user):
+			self.assertNotIn(doc.name, self.names(delivery_note=dn.name))
+
 	def test_empty_result(self):
 		columns, data = execute({"delivery_note": "DN-DOES-NOT-EXIST"})
 		self.assertEqual(data, [])

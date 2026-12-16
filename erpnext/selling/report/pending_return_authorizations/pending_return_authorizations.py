@@ -76,6 +76,12 @@ def get_data(filters: frappe._dict) -> list[dict]:
 		.orderby(ra.transaction_date, ra.name, ra_item.idx)
 	)
 
+	# only what the user may read: user permissions and sharing apply
+	permitted = frappe.get_list("Return Authorization", filters={"docstatus": 1}, pluck="name", limit=0)
+	if not permitted:
+		return []
+	query = query.where(ra.name.isin(permitted))
+
 	for fieldname in ("company", "customer", "delivery_note"):
 		if filters.get(fieldname):
 			query = query.where(ra[fieldname] == filters[fieldname])

@@ -296,6 +296,7 @@ doc_events = {
 	"Delivery Note": {
 		"validate": "erpnext.selling.doctype.return_authorization.services.delivery_note_hooks.validate_return_authorization",
 		"before_submit": "erpnext.selling.doctype.return_authorization.services.delivery_note_hooks.validate_return_authorization_locked",
+		"before_cancel": "erpnext.selling.doctype.return_authorization.services.delivery_note_hooks.lock_return_authorization",
 		"on_submit": "erpnext.selling.doctype.return_authorization.services.delivery_note_hooks.update_return_authorization",
 		"on_cancel": "erpnext.selling.doctype.return_authorization.services.delivery_note_hooks.update_return_authorization",
 	},
