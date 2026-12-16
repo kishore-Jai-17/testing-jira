@@ -275,6 +275,7 @@ period_closing_doctypes = [
 	"Purchase Receipt",
 	"Stock Reconciliation",
 	"Subcontracting Receipt",
+	"Rebate Settlement",
 ]
 
 sqlite_search = ["erpnext.stock.doctype.item.item_search.ItemSearch"]
@@ -417,7 +418,9 @@ scheduler_events = {
 		"erpnext.utilities.doctype.video.video.update_youtube_data",
 		"erpnext.accounts.doctype.bank_transaction_rule.bank_transaction_rule.scheduler_run_rule_evaluation",
 	],
-	"daily": [],
+	"daily": [
+		"erpnext.accounts.doctype.rebate_agreement.rebate_agreement.set_expired_agreements",
+	],
 	"daily_long": [],
 	"daily_maintenance": [
 		"erpnext.support.doctype.issue.issue.auto_close_tickets",
