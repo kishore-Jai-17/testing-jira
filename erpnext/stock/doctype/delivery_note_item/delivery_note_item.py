@@ -76,6 +76,7 @@ class DeliveryNoteItem(Document):
 		rate: DF.Currency
 		rate_with_margin: DF.Currency
 		received_qty: DF.Float
+		return_authorization_item: DF.Data | None
 		returned_qty: DF.Float
 		serial_and_batch_bundle: DF.Link | None
 		serial_no: DF.Text | None

@@ -24,6 +24,7 @@
   "is_return",
   "issue_credit_note",
   "return_against",
+  "return_authorization",
   "accounting_dimensions_section",
   "cost_center",
   "column_break_18",
@@ -306,6 +307,17 @@
    "label": "Return Against Delivery Note",
    "no_copy": 1,
    "options": "Delivery Note",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "depends_on": "is_return",
+   "fieldname": "return_authorization",
+   "fieldtype": "Link",
+   "label": "Return Authorization",
+   "no_copy": 1,
+   "options": "Return Authorization",
    "print_hide": 1,
    "read_only": 1,
    "search_index": 1

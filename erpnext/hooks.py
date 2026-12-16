@@ -293,6 +293,12 @@ doc_events = {
 	("Item", "Customer", "Supplier"): {
 		"validate": "erpnext.stock.doctype.company_restriction.company_restriction.validate_allowed_companies",
 	},
+	"Delivery Note": {
+		"validate": "erpnext.selling.doctype.return_authorization.services.delivery_note_hooks.validate_return_authorization",
+		"before_submit": "erpnext.selling.doctype.return_authorization.services.delivery_note_hooks.validate_return_authorization_locked",
+		"on_submit": "erpnext.selling.doctype.return_authorization.services.delivery_note_hooks.update_return_authorization",
+		"on_cancel": "erpnext.selling.doctype.return_authorization.services.delivery_note_hooks.update_return_authorization",
+	},
 	"User": {
 		"after_insert": "frappe.contacts.doctype.contact.contact.update_contact",
 		"validate": "erpnext.setup.doctype.employee.employee.validate_employee_role",

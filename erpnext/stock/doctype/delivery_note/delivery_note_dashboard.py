@@ -21,7 +21,7 @@ def get_data():
 		"transactions": [
 			{"label": _("Related"), "items": ["Sales Invoice", "Packing Slip", "Delivery Trip"]},
 			{"label": _("Reference"), "items": ["Sales Order", "Shipment", "Quality Inspection"]},
-			{"label": _("Returns"), "items": ["Stock Entry"]},
+			{"label": _("Returns"), "items": ["Stock Entry", "Return Authorization"]},
 			{"label": _("Subscription"), "items": ["Auto Repeat"]},
 			{
 				"label": _("Internal Transfer"),
