@@ -5,7 +5,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt, getdate, nowdate
+from frappe.utils import flt, getdate, now, nowdate
 
 from erpnext.accounts.doctype.rebate_agreement.rebate_calculation import get_item_groups
 
@@ -35,6 +35,7 @@ class RebateAgreement(Document):
 	# end: auto-generated types
 
 	def validate(self):
+		self.validate_status_change()
 		self.validate_dates()
 		self.validate_scope()
 		self.validate_accounts()
@@ -42,7 +43,31 @@ class RebateAgreement(Document):
 		self.set_expired_status()
 		if self.status == "Active":
 			self.validate_no_overlap()
-		self.validate_dates_cover_settlements()
+		self.validate_against_submitted_settlements()
+
+	def validate_status_change(self):
+		"""The status is set by the actions and the expiry rule only: `read_only` does not stop the API."""
+		before = self.get_doc_before_save()
+		old_status = before.status if before else None
+
+		if not before:
+			if self.status != "Draft":
+				frappe.throw(_("A new Rebate Agreement must be in Draft status"))
+			return
+
+		if self.status == old_status:
+			return
+
+		allowed = {("Draft", "Active"), ("Draft", "Cancelled"), ("Active", "Cancelled")}
+		expires = (
+			old_status == "Active" and self.status == "Expired" and getdate(self.to_date) < getdate(nowdate())
+		)
+		if (old_status, self.status) not in allowed and not expires:
+			frappe.throw(
+				_("The status cannot change from {0} to {1}").format(
+					frappe.bold(old_status), frappe.bold(self.status)
+				)
+			)
 
 	def validate_dates(self):
 		if getdate(self.to_date) < getdate(self.from_date):
@@ -57,12 +82,20 @@ class RebateAgreement(Document):
 			return
 
 		account = frappe.get_cached_value(
-			"Account", self.rebate_account, ["company", "is_group"], as_dict=True
+			"Account", self.rebate_account, ["company", "is_group", "account_currency"], as_dict=True
 		)
 		if account and (account.company != self.company or account.is_group):
 			frappe.throw(
 				_("Rebate Account {0} must be a ledger account of company {1}").format(
 					frappe.bold(self.rebate_account), frappe.bold(self.company)
+				)
+			)
+
+		company_currency = frappe.get_cached_value("Company", self.company, "default_currency")
+		if account and account.account_currency and account.account_currency != company_currency:
+			frappe.throw(
+				_("Rebate Account {0} must be in company currency {1}").format(
+					frappe.bold(self.rebate_account), company_currency
 				)
 			)
 
@@ -102,6 +135,7 @@ class RebateAgreement(Document):
 		candidates = (
 			frappe.qb.from_(agreement)
 			.select(agreement.name, agreement.item, agreement.item_group)
+			.for_update()
 			.where(agreement.status == "Active")
 			.where(agreement.party_type == self.party_type)
 			.where(agreement.party == self.party)
@@ -109,6 +143,7 @@ class RebateAgreement(Document):
 			.where(agreement.name != (self.name or ""))
 			.where(agreement.from_date <= getdate(self.to_date))
 			.where(agreement.to_date >= getdate(self.from_date))
+			.orderby(agreement.name)
 		).run(as_dict=True)
 
 		for other in candidates:
@@ -120,28 +155,49 @@ class RebateAgreement(Document):
 					title=_("Overlapping Rebate Agreement"),
 				)
 
-	def validate_dates_cover_settlements(self):
-		"""A date change cannot leave a submitted settlement period outside the agreement."""
+	def validate_against_submitted_settlements(self):
+		"""A submitted settlement fixes the agreement terms: dates, scope, party, slabs and cancelling."""
 		if self.is_new():
 			return
 
 		settlement = frappe.qb.DocType("Rebate Settlement")
-		outside = (
+		submitted = (
 			frappe.qb.from_(settlement)
-			.select(settlement.name)
+			.select(settlement.name, settlement.from_date, settlement.to_date)
 			.where(settlement.agreement == self.name)
 			.where(settlement.docstatus == 1)
-			.where(
-				(settlement.from_date < getdate(self.from_date))
-				| (settlement.to_date > getdate(self.to_date))
-			)
-			.limit(1)
 		).run(as_dict=True)
+		if not submitted:
+			return
 
-		if outside:
+		if self.status == "Cancelled":
 			frappe.throw(
-				_("Dates cannot change: submitted Rebate Settlement {0} would fall outside them").format(
-					frappe.get_desk_link("Rebate Settlement", outside[0].name)
+				_("Cannot cancel: Rebate Settlement {0} is submitted against this agreement").format(
+					frappe.get_desk_link("Rebate Settlement", submitted[0].name)
+				)
+			)
+
+		for row in submitted:
+			if getdate(row.from_date) < getdate(self.from_date) or getdate(row.to_date) > getdate(
+				self.to_date
+			):
+				frappe.throw(
+					_("Dates cannot change: submitted Rebate Settlement {0} would fall outside them").format(
+						frappe.get_desk_link("Rebate Settlement", row.name)
+					)
+				)
+
+		before = self.get_doc_before_save()
+		if not before:
+			return
+
+		fields = ("party_type", "party", "company", "item", "item_group")
+		slabs = [(flt(row.minimum_amount), flt(row.rebate_percent)) for row in self.slabs]
+		before_slabs = [(flt(row.minimum_amount), flt(row.rebate_percent)) for row in before.slabs]
+		if any(self.get(field) != before.get(field) for field in fields) or slabs != before_slabs:
+			frappe.throw(
+				_(
+					"Party, scope and slabs cannot change: a Rebate Settlement is submitted against this agreement"
 				)
 			)
 
@@ -159,16 +215,6 @@ class RebateAgreement(Document):
 		self.check_permission("write")
 		if self.status not in ("Draft", "Active"):
 			frappe.throw(_("Only a Draft or Active Rebate Agreement can be cancelled"))
-
-		settlement = frappe.db.get_value(
-			"Rebate Settlement", {"agreement": self.name, "docstatus": 1}, "name"
-		)
-		if settlement:
-			frappe.throw(
-				_("Cannot cancel: Rebate Settlement {0} is submitted against this agreement").format(
-					frappe.get_desk_link("Rebate Settlement", settlement)
-				)
-			)
 
 		self.status = "Cancelled"
 		self.save()
@@ -198,6 +244,7 @@ def set_expired_agreements():
 	(
 		frappe.qb.update(agreement)
 		.set(agreement.status, "Expired")
+		.set(agreement.modified, now())
 		.where(agreement.status == "Active")
 		.where(agreement.to_date < getdate(nowdate()))
 	).run()

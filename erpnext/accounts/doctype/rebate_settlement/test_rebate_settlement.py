@@ -239,6 +239,28 @@ class TestRebateSettlement(RebateTestCase):
 		self.assertEqual(doc.rebate_amount, 400)
 		self.assertNotIn("FAKE", [row.invoice for row in doc.lines])
 
+	def test_tampered_amount_is_recomputed_at_submit(self):
+		# AC-8, AC-12, server first: a submit request carries client values
+		agreement = self.make_agreement()
+		sales_invoice(self.customer, MID, 20000, self.item)
+		doc = self.make_settlement(agreement)
+
+		doc.rebate_amount = 999999
+		doc.total_amount = 999999
+		doc.rebate_percent = 99
+		doc.submit()
+
+		self.assertEqual(doc.total_amount, 20000)
+		self.assertEqual(doc.rebate_amount, 400)
+		je = frappe.get_doc("Journal Entry", doc.journal_entry)
+		self.assertEqual(je.total_debit, 400)
+
+	def test_invoice_lines_cannot_be_loaded_into_a_submitted_settlement(self):
+		agreement = self.make_agreement()
+		sales_invoice(self.customer, MID, 20000, self.item)
+		doc = self.make_settlement(agreement, submit=True)
+		self.assertRaises(frappe.ValidationError, doc.get_invoice_lines)
+
 	def test_line_cannot_be_settled_twice(self):
 		# AC-11
 		agreement = self.make_agreement()

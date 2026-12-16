@@ -25,6 +25,10 @@ def validate_filters(filters):
 	if not filters.company:
 		frappe.throw(_("Company is mandatory"))
 
+	# The query builder skips user permissions, and the API can omit the filter checks
+	frappe.has_permission("Rebate Agreement", "report", throw=True)
+	frappe.has_permission("Company", "select", filters.company, throw=True)
+
 	if filters.from_date and filters.to_date and getdate(filters.from_date) > getdate(filters.to_date):
 		frappe.throw(_("From Date cannot be after To Date"))
 
@@ -81,39 +85,37 @@ def get_columns() -> list[dict]:
 
 
 def get_agreements(filters) -> list[frappe._dict]:
-	agreement = frappe.qb.DocType("Rebate Agreement")
-	query = (
-		frappe.qb.from_(agreement)
-		.select(
-			agreement.name,
-			agreement.party_type,
-			agreement.party,
-			agreement.company,
-			agreement.status,
-			agreement.from_date,
-			agreement.to_date,
-			agreement.item,
-			agreement.item_group,
-		)
-		.where(agreement.company == filters.company)
-		.where(agreement.status != "Cancelled")
-		.where(agreement.status != "Draft")
-		.orderby(agreement.from_date)
-		.orderby(agreement.name)
-	)
+	"""Agreements the user may read: user permissions and permission queries apply."""
+	conditions = {"company": filters.company, "status": ["in", ["Active", "Expired"]]}
 
 	if filters.party_type:
-		query = query.where(agreement.party_type == filters.party_type)
+		conditions["party_type"] = filters.party_type
 	if filters.party:
-		query = query.where(agreement.party == filters.party)
+		conditions["party"] = filters.party
 	if filters.status:
-		query = query.where(agreement.status == filters.status)
+		conditions["status"] = filters.status
 	if filters.from_date:
-		query = query.where(agreement.to_date >= getdate(filters.from_date))
+		conditions["to_date"] = [">=", getdate(filters.from_date)]
 	if filters.to_date:
-		query = query.where(agreement.from_date <= getdate(filters.to_date))
+		conditions["from_date"] = ["<=", getdate(filters.to_date)]
 
-	return query.run(as_dict=True)
+	return frappe.get_list(
+		"Rebate Agreement",
+		filters=conditions,
+		fields=[
+			"name",
+			"party_type",
+			"party",
+			"company",
+			"status",
+			"from_date",
+			"to_date",
+			"item",
+			"item_group",
+		],
+		order_by="from_date asc, name asc",
+		limit_page_length=0,
+	)
 
 
 def get_slabs(agreement_names: list[str]) -> dict[str, list]:

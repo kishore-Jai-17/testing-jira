@@ -53,11 +53,13 @@ class RebateSettlement(Document):
 
 	def before_submit(self):
 		self.validate_lines_unchanged()
+		# The totals sent with a submit request are never trusted: work them out again
+		self.set_totals()
 		if flt(self.rebate_amount) <= 0:
 			frappe.throw(_("Rebate amount must be greater than zero"))
 
 		self.lock_party_agreements()
-		self.validate_lines_not_settled()
+		self.validate_lines_not_settled(for_update=True)
 		self.validate_account_currency()
 
 	def on_submit(self):
@@ -145,14 +147,19 @@ class RebateSettlement(Document):
 		"""Load the qualifying invoice lines of the period and work out the rebate."""
 		frappe.has_permission("Rebate Agreement", "read", self.agreement, throw=True)
 		self.check_permission("write")
+		if self.docstatus != 0:
+			frappe.throw(_("Invoice lines can be loaded only into a draft Rebate Settlement"))
 
 		self.set_agreement_details()
 		self.validate_period()
 		self.set_lines_and_totals()
 		return self
 
-	def validate_lines_not_settled(self):
-		"""An invoice line can sit in only one submitted settlement."""
+	def validate_lines_not_settled(self, for_update: bool = False):
+		"""An invoice line can sit in only one submitted settlement.
+
+		At submit the read locks, so it sees settlements committed after this transaction began.
+		"""
 		if not self.lines:
 			return
 
@@ -168,7 +175,10 @@ class RebateSettlement(Document):
 			.where(settlement.name != (self.name or ""))
 			.where(line.parenttype == "Rebate Settlement")
 			.where(line.invoice_item.isin([row.invoice_item for row in self.lines]))
-		).run(as_dict=True)
+		)
+		if for_update:
+			rows = rows.for_update()
+		rows = rows.run(as_dict=True)
 
 		settled = {(row.invoice_doctype, row.invoice_item): row for row in rows}
 		for row in self.lines:
@@ -211,6 +221,7 @@ class RebateSettlement(Document):
 			.where(agreement.party_type == self.party_type)
 			.where(agreement.party == self.party)
 			.where(agreement.company == self.company)
+			.orderby(agreement.name)
 			.for_update()
 		).run()
 

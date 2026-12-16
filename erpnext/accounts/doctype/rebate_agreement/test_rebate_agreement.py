@@ -168,6 +168,25 @@ class TestRebateAgreement(ERPNextTestSuite):
 		self.assertRaises(frappe.ValidationError, doc.cancel_agreement)
 		self.assertRaises(frappe.ValidationError, doc.activate)
 
+	def test_status_cannot_be_set_through_the_api(self):
+		# AC-17: `read_only` does not stop a REST save
+		doc = make_agreement(do_not_save=True)
+		doc.status = "Active"
+		self.assertRaises(frappe.ValidationError, doc.insert)
+
+		doc = make_agreement(activate=True)
+		doc.status = "Draft"
+		self.assertRaises(frappe.ValidationError, doc.save)
+
+		cancelled = make_agreement()
+		cancelled.cancel_agreement()
+		cancelled.status = "Active"
+		self.assertRaises(frappe.ValidationError, cancelled.save)
+
+		active = make_agreement(party=make_customer("_Test Rebate Customer 2"), activate=True)
+		active.status = "Expired"  # its To Date is still ahead
+		self.assertRaises(frappe.ValidationError, active.save)
+
 	def test_active_agreement_in_the_past_is_expired(self):
 		# AC-17
 		doc = make_agreement(from_date=add_days(today(), -60), to_date=add_days(today(), -30))
