@@ -380,6 +380,16 @@ class TestPostDatedChequeActions(PostDatedChequeTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "can no longer be edited"):
 			cheque.save()
 
+	def test_a_deposited_cheque_cannot_be_deleted(self):
+		cheque = self.make_cheque()
+		self.deposit(cheque)
+		with self.assertRaisesRegex(frappe.ValidationError, "cannot be deleted"):
+			frappe.delete_doc("Post Dated Cheque", cheque.name)
+
+		open_cheque = self.make_cheque()
+		frappe.delete_doc("Post Dated Cheque", open_cheque.name)
+		self.assertFalse(frappe.db.exists("Post Dated Cheque", open_cheque.name))
+
 	def test_direct_cancel_of_the_payment_entry_is_blocked_but_other_entries_are_not(self):
 		cheque = self.make_cheque()
 		self.deposit(cheque)

@@ -77,6 +77,16 @@ class PostDatedCheque(Document):
 		self.validate_unique_cheque_no()
 		validate_allocations(self, set_outstanding=True)
 
+	def on_trash(self):
+		"""A cheque that was deposited keeps its history: delete would orphan its Payment Entry."""
+		if self.payment_entry:
+			frappe.throw(
+				_("Post Dated Cheque {0} has Payment Entry {1} and cannot be deleted.").format(
+					self.name, get_link_to_form("Payment Entry", self.payment_entry)
+				),
+				title=_("Delete Not Allowed"),
+			)
+
 	# ---- save time checks ----
 
 	def validate_status_guard(self):
