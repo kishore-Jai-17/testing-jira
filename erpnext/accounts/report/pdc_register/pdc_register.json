@@ -1,0 +1,60 @@
+{
+ "add_total_row": 0,
+ "columns": [],
+ "creation": "2026-12-16 16:00:00.000000",
+ "description": "Post dated cheques received and issued, with their status and Payment Entry.",
+ "disabled": 0,
+ "docstatus": 0,
+ "doctype": "Report",
+ "filters": [
+  {
+   "fieldname": "party",
+   "fieldtype": "Data",
+   "label": "Party",
+   "mandatory": 0,
+   "wildcard_filter": 0
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "mandatory": 0,
+   "options": "\nReceived\nIssued\nDeposited\nCleared\nBounced\nReturned\nCancelled",
+   "wildcard_filter": 0
+  },
+  {
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "label": "Cheque Date From",
+   "mandatory": 0,
+   "wildcard_filter": 0
+  },
+  {
+   "fieldname": "to_date",
+   "fieldtype": "Date",
+   "label": "Cheque Date To",
+   "mandatory": 0,
+   "wildcard_filter": 0
+  }
+ ],
+ "idx": 0,
+ "is_standard": "Yes",
+ "modified": "2026-12-16 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Accounts",
+ "name": "PDC Register",
+ "owner": "Administrator",
+ "prepared_report": 0,
+ "ref_doctype": "Post Dated Cheque",
+ "report_name": "PDC Register",
+ "report_type": "Script Report",
+ "roles": [
+  {
+   "role": "Accounts User"
+  },
+  {
+   "role": "Accounts Manager"
+  }
+ ],
+ "timeout": 0
+}

@@ -334,6 +334,7 @@ doc_events = {
 		],
 	},
 	"Payment Entry": {
+		"before_cancel": "erpnext.accounts.doctype.post_dated_cheque.post_dated_cheque.validate_payment_entry_cancel",
 		"on_trash": "erpnext.regional.check_deletion_permission",
 	},
 	"Company": {
@@ -420,6 +421,7 @@ scheduler_events = {
 	"daily": [],
 	"daily_long": [],
 	"daily_maintenance": [
+		"erpnext.accounts.doctype.post_dated_cheque.post_dated_cheque.notify_due_cheques",
 		"erpnext.support.doctype.issue.issue.auto_close_tickets",
 		"erpnext.crm.doctype.opportunity.opportunity.auto_close_opportunity",
 		"erpnext.controllers.accounts_controller.update_invoice_status",
