@@ -113,6 +113,7 @@ class DeliveryNote(SellingController):
 		project: DF.Link | None
 		represents_company: DF.Link | None
 		return_against: DF.Link | None
+		return_authorization: DF.Link | None
 		rounded_total: DF.Currency
 		rounding_adjustment: DF.Currency
 		sales_partner: DF.Link | None
