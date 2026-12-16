@@ -18,10 +18,15 @@ def on(month: int, day: int):
 	return getdate(f"{YEAR}-{month:02d}-{day:02d}")
 
 
-def make_item_group(name: str, parent: str = "All Item Groups") -> str:
+def make_item_group(name: str, parent: str = "All Item Groups", is_group: int = 0) -> str:
 	if not frappe.db.exists("Item Group", name):
 		frappe.get_doc(
-			{"doctype": "Item Group", "item_group_name": name, "parent_item_group": parent}
+			{
+				"doctype": "Item Group",
+				"item_group_name": name,
+				"parent_item_group": parent,
+				"is_group": is_group,
+			}
 		).insert()
 	return name
 
@@ -146,12 +151,13 @@ class TestRebateAgreement(ERPNextTestSuite):
 
 	def test_item_scope_overlaps_its_group_and_parent_group(self):
 		# AC-4
-		child_group = make_item_group("_Test Rebate Child Group", "Products")
+		parent_group = make_item_group("_Test Rebate Parent Group", is_group=1)
+		child_group = make_item_group("_Test Rebate Child Group", parent_group)
 		item = make_item(properties={"item_group": child_group}).name
 
 		make_agreement(item=item, activate=True)
 		self.assertRaises(frappe.ValidationError, make_agreement(item_group=child_group).activate)
-		self.assertRaises(frappe.ValidationError, make_agreement(item_group="Products").activate)
+		self.assertRaises(frappe.ValidationError, make_agreement(item_group=parent_group).activate)
 
 		other_item = make_item(properties={"item_group": make_item_group("_Test Rebate Other Group")}).name
 		self.assertEqual(make_agreement(item=other_item, activate=True).status, "Active")

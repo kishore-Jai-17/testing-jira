@@ -212,7 +212,7 @@ class TestRebateSettlement(RebateTestCase):
 	def test_client_values_are_recomputed(self):
 		# AC-5, server first
 		agreement = self.make_agreement()
-		sales_invoice(self.customer, MID, 20000, self.item)
+		invoice = sales_invoice(self.customer, MID, 20000, self.item)
 
 		doc = frappe.new_doc("Rebate Settlement")
 		doc.update(
@@ -229,15 +229,15 @@ class TestRebateSettlement(RebateTestCase):
 			"lines",
 			{
 				"invoice_doctype": "Sales Invoice",
-				"invoice": "FAKE",
-				"invoice_item": "FAKE",
+				"invoice": invoice.name,
+				"invoice_item": invoice.items[0].name,
 				"net_amount": 999999,
 			},
 		)
 		doc.insert()
 		self.assertEqual(doc.total_amount, 20000)
 		self.assertEqual(doc.rebate_amount, 400)
-		self.assertNotIn("FAKE", [row.invoice for row in doc.lines])
+		self.assertEqual([flt(row.net_amount) for row in doc.lines], [20000])
 
 	def test_tampered_amount_is_recomputed_at_submit(self):
 		# AC-8, AC-12, server first: a submit request carries client values
@@ -388,9 +388,13 @@ class TestRebateSettlement(RebateTestCase):
 		).insert()
 
 		# only the Journal Entry is closed: the settlement saves and its entry is refused
+		# (a request rolls back on the error; the test does it by hand)
 		settlement = self.make_settlement(agreement)
+		frappe.db.savepoint("rebate_closed_period")
 		with self.assertRaises(ClosedAccountingPeriod):
 			settlement.submit()
+		frappe.db.rollback(save_point="rebate_closed_period")
+		self.assertEqual(frappe.db.get_value("Rebate Settlement", settlement.name, "docstatus"), 0)
 
 		# the settlement itself is closed too: it cannot even be saved
 		period.append("closed_documents", {"document_type": "Rebate Settlement", "closed": 1})
